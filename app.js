@@ -321,10 +321,17 @@
     var v = clearView();
 
     var loading = el('div', 'card glass');
-    loading.appendChild(el('p', 'muted small', '正在取今天的故事…'));
+    var loadText = el('p', 'muted small', '正在取今天的故事…');
+    loading.appendChild(loadText);
     v.appendChild(loading);
 
+    /* 12 秒还没回来，就提示可能连不上，别让用户一直看转圈 */
+    var slowTimer = setTimeout(function () {
+      loadText.textContent = '还在等…网络可能有点慢，或者后台连不上';
+    }, 12000);
+
     API.dash().then(function (d) {
+      clearTimeout(slowTimer);
       state.dash = d;
       var today = (d.items && d.items[0]) || null;
       v.innerHTML = '';
@@ -366,10 +373,11 @@
         v.appendChild(c);
       }
     }).catch(function (err) {
+      clearTimeout(slowTimer);
       v.innerHTML = '';
       var e = el('div', 'card glass');
       e.innerHTML = '<p class="card-title">连不上</p><p class="small">' + esc(err.message) +
-        '</p><p class="small muted">先在「设置」里看一下接口地址，或者打开"先看界面"模式。</p>';
+        '</p><p class="small muted">可能是网络问题。开一下梯子，或者去「设置」检查接口地址和钥匙。</p>';
       v.appendChild(e);
     });
   }
