@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>概念寓言 · 连接测试</title>
+<style>
+  :root { --ink:#111; --muted:#777; --line:#e5e5e7; --ok:#137a3f; --bad:#b3261e; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; padding:24px 18px 60px;
+    font:15px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:#f5f5f7; color:var(--ink);
+  }
+  h1 { font-size:20px; margin:0 0 6px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
+  button {
+    width:100%; margin-top:16px; padding:13px; border:0; border-radius:12px;
+    background:var(--ink); color:#fff; font-size:15px; font-weight:600;
+  }
+  button:disabled { opacity:.45; }
+  .result { margin-top:14px; font-size:14px; white-space:pre-wrap; word-break:break-word; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .step { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .step:last-child { border-bottom:0; }
+  .step .n { width:18px; flex:none; color:var(--muted); }
+  code { background:#f0f0f2; padding:1px 5px; border-radius:5px; font-size:13px; }
+</style>
+</head>
+<body>
+
+<h1>概念寓言 · 连接测试</h1>
+<div class="sub">填两项，点按钮，看后台通不通。测完没问题就可以去网页的「设置」里填同样的内容。</div>
+
+<div class="card">
+  <label>云函数地址</label>
+  <input id="url" type="text" placeholder="https://你的项目名.supabase.co/functions/v1/mo" />
+  <label>访问口令（MO_PASS）</label>
+  <input id="pass" type="text" placeholder="你在 Secrets 里填的那个口令" />
+  <label>Supabase 公开钥匙（anon public）</label>
+  <input id="anon" type="text" placeholder="eyJ… 开头的一长串" />
+  <button id="go">开始测试</button>
+  <div class="result" id="result"></div>
+</div>
+
+<div class="card">
+  <div class="step"><div class="n">1</div><div>先测 <b>ping</b>：能不能连上、密钥配没配</div></div>
+  <div class="step"><div class="n">2</div><div>再测 <b>dashboard</b>：数据库能不能读</div></div>
+  <div class="step"><div class="n">3</div><div>如果还没有故事，会自动生成一篇（会花一点钱，大约几分钱）</div></div>
+  <div class="step"><div class="n">4</div><div>最后测 <b>story</b>：能不能取到故事正文</div></div>
+</div>
+
+<div class="card">
+  <div style="font-size:13px;color:var(--muted)">
+    小提示：<br />
+    · <code>ping</code> 通了但 <code>hasKey:false</code> → 去 Edge Functions 的 Secrets 里加 <code>DEEPSEEK_KEY</code><br />
+    · <code>hasDb:false</code> → 加 <code>SUPABASE_SERVICE_ROLE_KEY</code><br />
+    · 提示「访问口令不对」→ 上面那个口令跟 <code>MO_PASS</code> 不一致<br />
+    · 提示 CORS → 云函数里的 CORS 设置没生效，重新 Deploy 一次
+  </div>
+</div>
+
+<div class="card">
+  <div style="font-size:13px;color:var(--muted)">
+    这次测试结果会显示在下面。测完把结果截图发给鲸鲸，鲸鲸接着帮你配网页和定时。
+  </div>
+  <div class="result" id="log"></div>
+</div>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var logEl = $('#log');
+
+  function log(s, cls) {
+    var d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = s;
+    logEl.appendChild(d);
+  }
+
+  function call(url, anon, pass, action, extra) {
+    var body = Object.assign({ action: action, pass: pass }, extra || {});
+    var headers = { 'Content-Type': 'application/json' };
+    if (anon) {
+      headers['apikey'] = anon;
+      headers['Authorization'] = 'Bearer ' + anon;
+    }
+    return fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body) })
+      .then(function (r) {
+        return r.text().then(function (t) {
+          var data = null;
+          try { data = JSON.parse(t); } catch (e) { }
+          return { status: r.status, ok: r.ok, data: data, raw: t };
+        });
+      });
+  }
+
+  $('#go').onclick = function () {
+    var url = $('#url').value.trim();
+    var pass = $('#pass').value.trim();
+    var anon = $('#anon').value.trim();
+
+    if (!url) { alert('先填云函数地址'); return; }
+    if (url.indexOf('/functions/v1/') < 0) {
+      log('⚠ 地址看起来不像云函数地址，应该是 .../functions/v1/mo 结尾', 'bad');
+    }
+
+    logEl.innerHTML = '';
+    var btn = $('#go');
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+
+    log('=== 第 1 步：ping ===');
+    call(url, anon, pass, 'ping').then(function (res) {
+      if (!res.ok) {
+        log('  ✗ HTTP ' + res.status + '：' + (res.raw || '').slice(0, 200), 'bad');
+        if (res.status === 401) log('  → 口令不对，检查 MO_PASS', 'bad');
+        if (res.status === 404) log('  → 地址不对，检查是否以 /mo 结尾', 'bad');
+        throw new Error('stop');
+      }
+      log('  ✓ 连上了', 'ok');
+      log('  返回：' + JSON.stringify(res.data));
+      if (!res.data.hasKey) log('  ✗ 没有 DEEPSEEK_KEY，去 Secrets 里加', 'bad');
+      if (!res.data.hasDb) log('  ✗ 没有数据库钥匙，去 Secrets 里加 SUPABASE_SERVICE_ROLE_KEY', 'bad');
+      return call(url, anon, pass, 'dashboard');
+    }).then(function (res) {
+      log('=== 第 2 步：读故事列表 ===');
+      if (!res.ok) {
+        log('  ✗ HTTP ' + res.status + '：' + (res.raw || '').slice(0, 300), 'bad');
+        throw new Error('stop');
+      }
+      var n = (res.data.items || []).length;
+      log('  ✓ 读到 ' + n + ' 篇', 'ok');
+      if (n > 0) {
+        log('  最新一篇：《' + res.data.items[0].title + '》');
+        return call(url, anon, pass, 'story', { token: res.data.items[0].token });
+      }
+      log('  还没有故事，现在生成一篇（大约 10 到 20 秒）…');
+      return call(url, anon, pass, 'daily').then(function (r2) {
+        if (!r2.ok) {
+          log('  ✗ 生成失败：' + (r2.raw || '').slice(0, 300), 'bad');
+          throw new Error('stop');
+        }
+        log('  ✓ 生成成功：《' + r2.data.title + '》', 'ok');
+        return call(url, anon, pass, 'story', { token: r2.data.token });
+      });
+    }).then(function (res) {
+      log('=== 第 3 步：取故事正文 ===');
+      if (!res.ok) {
+        log('  ✗ HTTP ' + res.status + '：' + (res.raw || '').slice(0, 300), 'bad');
+        throw new Error('stop');
+      }
+      log('  ✓ 标题：' + res.data.title);
+      log('  ✓ 正文 ' + (res.data.story || '').length + ' 字');
+      log('  ✓ 是否已揭晓：' + (res.data.revealed ? '是' : '还没有'));
+      log('');
+      log('🎉 全部通过，后台能用了！', 'ok');
+      log('把下面这个地址填到网页「设置 → 接口地址」：');
+      log(url);
+    }).catch(function (e) {
+      if (e.message !== 'stop') {
+        log('  ✗ 出错：' + e.message, 'bad');
+        log('  可能是网络问题，或者地址填错了', 'bad');
+      }
+      log('');
+      log('把上面这些结果截图发给鲸鲸。');
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = '再测一次';
+    });
+  };
+})();
+</script>
+</body>
+</html>
